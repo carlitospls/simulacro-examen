@@ -29,7 +29,6 @@ function LoginRegistro(){
                 // Filtramos por origen para ignorar mensajes de extensiones u orígenes no autorizados
                 if (evento.origin !== 'http://localhost:3000') return;
 
-                console.log('mensaje recibido del popup: ', evento);
                 const { codigo, mensaje, datos } = evento.data || {};
                 if(codigo === 0){
                     evento.source?.close();
@@ -83,7 +82,6 @@ function LoginRegistro(){
 
             const _respServer=await _petServer.json();
             
-            console.log('respuesta del server: ', _respServer);
             if(_respServer.codigo !== 0){
                 setMensajeError(_respServer.mensaje || 'Error en la petición');
                 return;

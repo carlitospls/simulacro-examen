@@ -75,6 +75,35 @@ webServer.use(cors()); //<--- 4º funcion middleware de la PIPELINE habilita COR
 //             );
 
 
+//---------------------- MIDDLEWARES Y HELPERS COMUNES -----------------------------
+// Redondeo idéntico al del cliente (CarritoSlice.js) para evitar imprecisiones de coma flotante
+const redondear = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Middleware de verificación del JWT de sesión
+function verificarJWT(req, res, next) {
+    try {
+        const authHeader = req.headers.authorization || req.headers.Authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            return res.status(200).send({ codigo: 3, mensaje: 'sesion no valida...', datos: null });
+        }
+
+        const token = authHeader.split(' ')[1];
+        // Validamos con jsonwebtoken.verify comprobando además el issuer de sesión
+        const payload = jsonwebtoken.verify(token, process.env.JWT_SECRET, { issuer: 'PcComponentes-NODESERVER' });
+
+        // Comprobamos que payload._id sea un ObjectId válido
+        if (!payload || !payload._id || !mongodb.ObjectId.isValid(payload._id)) {
+            return res.status(200).send({ codigo: 3, mensaje: 'sesion no valida...', datos: null });
+        }
+
+        req.jwtCliente = payload;
+        next();
+    } catch (error) {
+        return res.status(200).send({ codigo: 3, mensaje: 'sesion no valida...', datos: null });
+    }
+}
+
+
 webServer.post(
     '/api/Cliente/Registro',
     async function(req,res,next){
@@ -473,6 +502,117 @@ webServer.get(
 //#endregion --------------------- LOGIN CON GOOGLE ---------------------------------------------------
 
 
+
+
+webServer.post(
+    '/api/Cliente/FinalizarPedido',
+    verificarJWT,
+    async function(req, res, next) {
+        try {
+            const { items } = req.body || {};
+
+            // Validamos que items sea un array no vacío
+            if (!Array.isArray(items) || items.length === 0) {
+                return res.status(200).send({ codigo: 1, mensaje: 'datos de items no validos', datos: null });
+            }
+
+            // Validamos que cada item tenga un ObjectId válido y cantidad entera entre 1 y 10
+            for (const item of items) {
+                if (!item || !item.idProducto || !mongodb.ObjectId.isValid(item.idProducto)) {
+                    return res.status(200).send({ codigo: 1, mensaje: 'datos de items no validos', datos: null });
+                }
+                if (!Number.isInteger(item.cantidad) || item.cantidad < 1 || item.cantidad > 10) {
+                    return res.status(200).send({ codigo: 1, mensaje: 'datos de items no validos', datos: null });
+                }
+            }
+
+            await mongoCliente.connect();
+            const db = mongoCliente.db(process.env.MONGODB_DBNAME);
+
+            // Verificamos que el cliente exista antes de insertar el pedido
+            const clienteId = new mongodb.ObjectId(req.jwtCliente._id);
+            const clienteExistente = await db.collection('clientes').findOne({ _id: clienteId });
+            if (!clienteExistente) {
+                return res.status(200).send({ codigo: 3, mensaje: 'sesion no valida...', datos: null });
+            }
+
+            // Recuperamos los productos de la BD para calcular los precios sin confiar en datos del cliente
+            const itemsPedido = [];
+            let subtotalAcumulado = 0;
+
+            for (const item of items) {
+                const prodDoc = await db.collection('productos').findOne({ _id: new mongodb.ObjectId(item.idProducto) });
+                if (!prodDoc) {
+                    return res.status(200).send({ codigo: 1, mensaje: `Producto no encontrado: ${item.idProducto}`, datos: null });
+                }
+
+                // Cálculo del precio unitario con posibles descuentos
+                const precio = Number(prodDoc.precio) || 0;
+                let precioUnitario = precio;
+                if (prodDoc.descuento?.tieneDescuento) {
+                    const porcentaje = Number(prodDoc.descuento.porcentaje) || 0;
+                    precioUnitario = precio - (precio * porcentaje / 100);
+                }
+                precioUnitario = redondear(precioUnitario);
+
+                itemsPedido.push({
+                    idProducto: prodDoc._id,
+                    nombre: prodDoc.nombre,
+                    precioUnitario: precioUnitario,
+                    cantidad: item.cantidad
+                });
+
+                subtotalAcumulado += (precioUnitario * item.cantidad);
+            }
+
+            const subtotal = redondear(subtotalAcumulado);
+            const gastosEnvio = subtotal < 50 ? 4.99 : 0;
+            const iva = redondear(subtotal * 0.21);
+            const total = redondear(subtotal + gastosEnvio + iva);
+
+            // Insertamos el nuevo pedido en la colección 'pedidos'
+            const nuevoPedidoDoc = {
+                idCliente: clienteId,
+                fecha: new Date(),
+                items: itemsPedido,
+                subtotal: subtotal,
+                gastosEnvio: gastosEnvio,
+                iva: iva,
+                total: total,
+                estado: 'pendiente'
+            };
+
+            const resInsertPedido = await db.collection('pedidos').insertOne(nuevoPedidoDoc);
+
+            // Añadimos el id del pedido al array pedidos del cliente ($push lo crea si no existe)
+            await db.collection('clientes').updateOne(
+                { _id: clienteId },
+                { $push: { pedidos: resInsertPedido.insertedId } }
+            );
+
+            const pedido = {
+                _id: resInsertPedido.insertedId,
+                ...nuevoPedidoDoc
+            };
+
+            return res.status(200).send({
+                codigo: 0,
+                mensaje: 'pedido creado',
+                datos: {
+                    pedido: pedido
+                }
+            });
+
+        } catch (error) {
+            console.error('Error al procesar POST /api/Cliente/FinalizarPedido: ', error);
+            res.status(200).send({
+                codigo: 4,
+                mensaje: 'Error interno del servidor al procesar el pedido',
+                datos: null
+            });
+        }
+    }
+);
 
 
 webServer.get(

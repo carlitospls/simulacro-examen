@@ -6,6 +6,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router'
 
 // import App from './App.jsx'
 import LoginRegistro from './componentes/zonaCliente/LoginRegistro/LoginRegistro.jsx'
+import MostrarCarrito from './componentes/zonaCliente/MostrarCarrito/MostrarCarrito.jsx'
 import Layout from './componentes/zonaTienda/Layout/Layout.jsx'
 import Home from './componentes/zonaTienda/Home/Home.jsx'
 import ProductosCat from './componentes/zonaTienda/Productos/ProductosCat.jsx'
@@ -24,6 +25,7 @@ const routerObjects=createBrowserRouter(
         //{ path: 'Productos/Categoria/:categoria', element: <ProductosCat/> }, <----- segmentos variables para usar hook useParams()
         { path: 'Productos', element: <ProductosCat/> },
         { path: 'Producto/:idproducto', element: <DetallesProducto/> },
+        { path: 'Cliente/Carrito', element: <MostrarCarrito/> },
       ]
     },
     { path:'Cliente',

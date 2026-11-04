@@ -1,67 +1,117 @@
+// Constantes de cálculo para el carrito
+const TIPO_IVA = 0.21;
+const GASTOS_ENVIO_BASE = 4.99;
+const UMBRAL_ENVIO_GRATIS = 50;
+const CANTIDAD_MAXIMA = 10;
 
-// Eliminamos setters vacíos del initialState para evitar anular las funciones al resetear el carrito
-const initialStateCarrito = {
-    carrito:{
-        itemsCarrito:[], //<--- array de objetos: { producto:{ nombre, id, precio, imagen, descuento}, cantidad: }
-        subtotal:0,
-        gastosEnvio:0,
-        iva: 0.12,
-        total:0
+// Función de redondeo a 2 decimales para evitar imprecisiones de coma flotante
+const redondear = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Exportamos el cálculo del precio unitario teniendo en cuenta posibles descuentos
+export const calcularPrecioUnitario = (producto) => {
+    if (!producto) return 0;
+    const precio = Number(producto.precio) || 0;
+    if (producto.descuento?.tieneDescuento) {
+        const porcentaje = Number(producto.descuento.porcentaje) || 0;
+        return redondear(precio - (precio * porcentaje / 100));
     }
-}
+    return redondear(precio);
+};
 
-export const CarritoSlice=(set, get, store)=>{
+// En el estado inicial, iva almacena el importe acumulado del IVA (0), no el tipo impositivo
+const initialStateCarrito = {
+    carrito: {
+        itemsCarrito: [], //<--- array de objetos: { producto:{ nombre, id, precio, imagen, descuento}, cantidad: }
+        subtotal: 0,
+        gastosEnvio: 0,
+        iva: 0,
+        total: 0
+    }
+};
+
+export const CarritoSlice = (set, get, store) => {
     return {
         ...initialStateCarrito,
-        setCarrito: (accion, newItem)=>{
-            set (stateAnterior => {
-                //accion puede ser: 'agregar', 'eliminar', 'modificar' <--- en funcion de esta accion tengo que modificar el array de itemsCarrito
-                //del objeto carrito del state global, y recalcular subtotal, gastosEnvio, total
-                //1º) debo clonar el array de itemsCarrito del state global, para no modificarlo directamente
-                //2º) busco el itemCarrito en el array clonado para saber si existe...
-                let _itemsCarritoClonado = [...stateAnterior.carrito.itemsCarrito];
-                let _posicionItem = _itemsCarritoClonado.findIndex(item => item.producto._id === newItem.producto._id);
-                switch(accion){
-                    case 'agregar':
-                        if(_posicionItem === -1){ //el item no existe en el array, lo agreto...
-                            _itemsCarritoClonado.push( newItem );
-                        } else {
-                            //el item ya existe en el array, incremento la cantidad...
-                            _itemsCarritoClonado[_posicionItem].cantidad += newItem.cantidad;
-                        }
-                        break;
+        setCarrito: (accion, newItem) => {
+            set(stateAnterior => {
+                const itemsAnteriores = stateAnterior.carrito.itemsCarrito;
+                let _itemsActualizados = itemsAnteriores;
 
-                    case 'eliminar':
-                        if(_posicionItem !== -1){ //el item existe en el array, lo elimino...
-                            // Comentario: Elimina el item del array clonado
-                            //_itemsCarritoClonado.splice(_posicionItem, 1);
-                            _itemsCarritoClonado = _itemsCarritoClonado.filter(item => item.producto._id !== newItem.producto._id);
-                        }   
-                        break;
-                    case 'modificar':
-                        if(_posicionItem !== -1){ //el item existe en el array, modifico la cantidad...
-                            _itemsCarritoClonado[_posicionItem].cantidad = newItem.cantidad;
+                // Modificación inmutable del array de items sin mutar objetos existentes
+                switch (accion) {
+                    case 'agregar': {
+                        const existe = itemsAnteriores.some(item => item.producto._id === newItem.producto._id);
+                        if (existe) {
+                            _itemsActualizados = itemsAnteriores.map(item => {
+                                if (item.producto._id === newItem.producto._id) {
+                                    return {
+                                        ...item,
+                                        cantidad: Math.min(CANTIDAD_MAXIMA, item.cantidad + newItem.cantidad)
+                                    };
+                                }
+                                return item;
+                            });
+                        } else {
+                            _itemsActualizados = [...itemsAnteriores, { ...newItem }];
                         }
                         break;
+                    }
+                    case 'modificar': {
+                        _itemsActualizados = itemsAnteriores.map(item => {
+                            if (item.producto._id === newItem.producto._id) {
+                                return {
+                                    ...item,
+                                    cantidad: newItem.cantidad
+                                };
+                            }
+                            return item;
+                        });
+                        break;
+                    }
+                    case 'eliminar': {
+                        _itemsActualizados = itemsAnteriores.filter(item => item.producto._id !== newItem.producto._id);
+                        break;
+                    }
                 }
-                //recalculo subtotal, gastosEnvio, total
-                //TODO: En el subtotal debo tener en cuenta el descuento del producto, si lo tiene, y aplicarlo al precio del producto antes de multiplicar por la cantidad
-                let _subtotal = _itemsCarritoClonado.reduce((acc, item) => acc + (item.producto.precio * item.cantidad), 0);
-                let _gastosEnvio = 0; //<----- dependera de direccion de envio, peso, etc....
-                let _total = _subtotal + _gastosEnvio + (_subtotal * stateAnterior.carrito.iva);
+
+                // Si no quedan items en el carrito, todos los importes se restablecen a 0
+                if (_itemsActualizados.length === 0) {
+                    return {
+                        ...stateAnterior,
+                        carrito: {
+                            itemsCarrito: [],
+                            subtotal: 0,
+                            gastosEnvio: 0,
+                            iva: 0,
+                            total: 0
+                        }
+                    };
+                }
+
+                // Recalculamos subtotal, gastos de envío, IVA y total de forma redondeada
+                const _subtotal = redondear(
+                    _itemsActualizados.reduce((acc, item) => {
+                        const precioUnitario = calcularPrecioUnitario(item.producto);
+                        return acc + (precioUnitario * item.cantidad);
+                    }, 0)
+                );
+
+                const _gastosEnvio = _subtotal < UMBRAL_ENVIO_GRATIS ? GASTOS_ENVIO_BASE : 0;
+                const _iva = redondear(_subtotal * TIPO_IVA);
+                const _total = redondear(_subtotal + _gastosEnvio + _iva);
 
                 return {
                     ...stateAnterior,
                     carrito: {
-                        itemsCarrito: _itemsCarritoClonado,
+                        itemsCarrito: _itemsActualizados,
                         subtotal: _subtotal,
                         gastosEnvio: _gastosEnvio,
+                        iva: _iva,
                         total: _total
                     }
-                }
-            })
-
+                };
+            });
         },
-        resetCarrito: () => set( stateAnterior => ({...stateAnterior, ...initialStateCarrito })),
-    } //<--- objeto a incrustar en el state global
-}
+        resetCarrito: () => set(stateAnterior => ({ ...stateAnterior, ...initialStateCarrito }))
+    }; //<--- objeto a incrustar en el state global
+};

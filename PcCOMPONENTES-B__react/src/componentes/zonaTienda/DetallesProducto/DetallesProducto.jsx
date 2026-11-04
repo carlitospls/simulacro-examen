@@ -1,6 +1,6 @@
 import './DetallesProducto.css';
 import { useState, useEffect } from 'react';
-import { useParams } from 'react-router';
+import { useParams, Link } from 'react-router';
 import useStore from '../../../stateGlobal/zustandStateSlices.js';
 
 
@@ -11,6 +11,8 @@ export default function DetallesProducto() {
 
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState('');
+    // Estado para la cantidad a añadir al carrito (de 1 a 10)
+    const [cantidad, setCantidad] = useState(1);
     const setCarrito = useStore((state) => state.setCarrito);
 
     useEffect(
@@ -67,7 +69,7 @@ export default function DetallesProducto() {
         <main className="container-xxl py-4 detalle-producto">
             <nav aria-label="breadcrumb" className="mb-3">
                 <ol className="breadcrumb small mb-0">
-                    <li className="breadcrumb-item"><a href="/" className="text-decoration-none">Inicio</a></li>
+                    <li className="breadcrumb-item"><Link to="/" className="text-decoration-none">Inicio</Link></li>
                     {producto.marca && <li className="breadcrumb-item">{producto.marca}</li>}
                     <li className="breadcrumb-item active text-truncate" aria-current="page">{producto.nombre}</li>
                 </ol>
@@ -187,9 +189,37 @@ export default function DetallesProducto() {
                                 </li>
                             </ul>
 
-                            <button type="button" className="btn btn-lg w-100  detalle-producto__btn-carrito" >
+                            <div className="d-flex gap-2">
+                                <select 
+                                    className="form-select w-auto" 
+                                    value={cantidad} 
+                                    onChange={(e) => setCantidad(Number(e.target.value))}
+                                >
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+                                        <option key={num} value={num}>
+                                            {num}
+                                        </option>
+                                    ))}
+                                </select>
+                                <button 
+                                    type="button" 
+                                    className="btn btn-lg w-100 detalle-producto__btn-carrito"
+                                    onClick={() => {
+                                        setCarrito('agregar', {
+                                            producto: {
+                                                _id: producto._id,
+                                                nombre: producto.nombre,
+                                                precio: producto.precio,
+                                                imagen: producto.imagenes?.[0] || '',
+                                                descuento: producto.descuento
+                                            },
+                                            cantidad
+                                        });
+                                    }}
+                                >
                                 Añadir al carrito
-                            </button>
+                                </button>
+                            </div>
 
                             <div className="d-flex align-items-center gap-2 small mt-3 pb-3 border-bottom">
                                 <i className="bi bi-award fs-5" aria-hidden="true" />
