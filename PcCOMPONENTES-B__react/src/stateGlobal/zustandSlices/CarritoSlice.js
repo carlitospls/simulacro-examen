@@ -1,4 +1,5 @@
 
+// Eliminamos setters vacíos del initialState para evitar anular las funciones al resetear el carrito
 const initialStateCarrito = {
     carrito:{
         itemsCarrito:[], //<--- array de objetos: { producto:{ nombre, id, precio, imagen, descuento}, cantidad: }
@@ -6,12 +7,10 @@ const initialStateCarrito = {
         gastosEnvio:0,
         iva: 0.12,
         total:0
-    },
-    setCarrito: ()=>{},
-    resetCarrito: ()=>{}
+    }
 }
 
-export const CarritoSlice=(get, set, store)=>{
+export const CarritoSlice=(set, get, store)=>{
     return {
         ...initialStateCarrito,
         setCarrito: (accion, newItem)=>{

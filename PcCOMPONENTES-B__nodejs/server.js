@@ -233,64 +233,84 @@ webServer.post(
     '/api/Cliente/Login',
     async function(req,res,next){
         try{
-            //el cliente de REACT envia en el body un objeto { email: '....', password: '....'}, el middleware express.json() global
-            //lo ha metido en req.body
-            const { email, password }=req.body;
-            console.log('datos recibidos desde cliente react...', email, password);
-            
-            //1º paso: contecarse a la bd usando el cliente mongoCliente
+            // El cliente de REACT envia en el body: { email, password }
+            const { email, password } = req.body || {};
+
+            // Validamos que se hayan proporcionado ambos campos requeridos
+            if (!email || !password) {
+                return res.status(200).send({
+                    codigo: 1,
+                    mensaje: 'email o password incorrectos',
+                    datos: null
+                });
+            }
+
+            // Conectarse a la bd
             await mongoCliente.connect();
 
-            //2º paso: buscar en la coleccion 'clientes' un documento q tenga ese email, SI NO EXISTE ---> enviar respuesta de error            
-            const _cliente=await mongoCliente.db(process.env.MONGODB_DBNAME)
+            // Buscar en la coleccion 'clientes' por email
+            const _cliente = await mongoCliente.db(process.env.MONGODB_DBNAME)
                                             .collection('clientes')
-                                            .findOne({ 'cuenta.email': email});
-            if( ! _cliente ) throw new Error(`No existe ninguna cuenta con el email ${email}`);
-            
-            console.log('cliente encontrado en bd: ', _cliente);
+                                            .findOne({ 'cuenta.email': email });
 
+            if (!_cliente) {
+                return res.status(200).send({
+                    codigo: 1,
+                    mensaje: 'email o password incorrectos',
+                    datos: null
+                });
+            }
 
-            //3º paso: si existe la cuenta, comprobamos la password sacando su hash y comprobandolo con el existente en la bd
-            //         usando la funcion bcrypt.compareSync(), SI NO COINCIDEN ----> enviar respuesta de error de password incorrecta
-            //          TODO: COMPROBAR QUE LA PROPIEDAD activada: true !!!!!
-            if (! bcrypt.compareSync(password, _cliente.cuenta.password)) throw new Error('password incorrecta...');
-                                
-            //4º paso: genero estado de sesion para el cliente logueado, formas posibles:
-            // - cookies (estableces en cabecera http-response una cabecera Set-Cookie con valor las variables q quieras almacenar,
-            //          p.e el email, _id del cliente en coleccion clientes, ...) <--- cuando la vuelva a mandar el cliente de vuelta,
-            //         el middleware cookie-parser lo pondra en req.cookies en formato de objeto javascript
-            // - token JWT (json-web-token) string hasheado y firmado con una clave secreta en el servidor <---- usando el modulo
-            //         jsonwebtoken.sign() y se devolvera al cliente en la respuesta para q lo almacene. Se tiene q encargar de mandarlo
-            //         cuando requiera acciones especiales en el servidor
-            // - usando servidores externos meidante OAuth2.0 (google, facebook,...)
-            const _token=jsonwebtoken.sign(
+            // Comprobamos la password antes que la activacion para no filtrar informacion de cuentas existentes.
+            // Verificamos primero que cuenta.password exista para evitar excepciones con bcrypt.
+            if (!_cliente.cuenta?.password || !bcrypt.compareSync(password, _cliente.cuenta.password)) {
+                return res.status(200).send({
+                    codigo: 1,
+                    mensaje: 'email o password incorrectos',
+                    datos: null
+                });
+            }
+
+            // Si las credenciales son correctas, comprobamos si la cuenta esta activada
+            if (!_cliente.cuenta?.activada) {
+                return res.status(200).send({
+                    codigo: 2,
+                    mensaje: 'cuenta no activada',
+                    datos: null
+                });
+            }
+
+            // Generamos token JWT manteniendo payload, issuer y caducidad
+            const _token = jsonwebtoken.sign(
                 {
                     email: _cliente.cuenta.email,
                     _id: _cliente._id
                 },
                 process.env.JWT_SECRET,
-                { issuer: 'PcComponentes-NODESERVER', expiresIn:'30min'}
+                { issuer: 'PcComponentes-NODESERVER', expiresIn: '30min' }
             );
-            console.log('token generado para el cliente logueado: ', _token);
-            
-            
-            
-            //5º paso: generar respuesta al cliente mandando JWT y datos del cliente q nos interesen para q los muestre en la app
-            res.status(200)
-                .send( 
-                        { 
-                            codigo: 0, 
-                            mensaje:'login correcot', 
-                            token:_token, 
-                            datosCliente: _cliente
-                        }
-                );
+
+            // Por seguridad, el cliente nunca debe llevar la password (ni su hash)
+            delete _cliente.cuenta.password;
+
+            // Respuesta con login correcto
+            return res.status(200).send({
+                codigo: 0,
+                mensaje: 'login correcto',
+                datos: {
+                    cliente: _cliente,
+                    token: _token
+                }
+            });
 
         } catch(error){
-            console.log('Error al procesar la peticion POST /api/Cliente/Login: ', error);
-            res.status(200).send( { codigo: 1, mensaje: `Error al procesar la peticion de login: ${error.message}` } )
-        } finally {
-            await mongoCliente.close();
+            console.error('Error al procesar la peticion POST /api/Cliente/Login: ', error);
+            // Fallo inesperado: no exponemos detalles internos del error
+            res.status(200).send({
+                codigo: 4,
+                mensaje: 'Error interno del servidor al procesar el login',
+                datos: null
+            });
         }
     }
 )

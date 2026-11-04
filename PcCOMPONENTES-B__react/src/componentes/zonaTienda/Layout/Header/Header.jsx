@@ -7,9 +7,11 @@ import SesionButton from './SesionButton/SesionButton.jsx'
 
 function Header(){
     const navigate=useNavigate(); //<--- el hook useNavigate() de react-router devuelve una funcion q permite invocar al modulo enrutamiento con diferentes urls, historico, etc...
-    const {datosCliente}=useStore(); //<--- el hook useStore() de zustand devuelve el estado global y las funciones q lo modifican, definido en zustandStateSlices.js
-    //const datosCliente=useStore( stateGloblal => stateGlobal.datosCliente); //<--- el hook useStore() de zustand devuelve el estado global y las funciones q lo modifican, definido en zustandStateSlices.js
+    const { datosCliente, carrito } = useStore(); //<--- el hook useStore() de zustand devuelve el estado global y las funciones q lo modifican, definido en zustandStateSlices.js
     
+    // Calculamos el total de unidades sumando las cantidades de cada item con reduce
+    const totalUnidades = carrito?.itemsCarrito?.reduce((total, item) => total + (item.cantidad || 0), 0) || 0;
+
     return <div className="container">
         <div className="row">
             {/* .... logo de la tienda.....*/}
@@ -53,8 +55,9 @@ function Header(){
                                   email={datosCliente?.cuenta?.email} 
                                   icono={datosCliente?.imagen} />
 
-                    <button className="btn btn-light btn-sm">
-                        <i className="fa-solid fa-cart-shopping position-relative"></i> Mi Cesta
+                    <button className="btn btn-light btn-sm" onClick={() => navigate('/Cliente/Carrito')}>
+                        <i className="fa-solid fa-cart-shopping position-relative"></i> Mi Cesta{' '}
+                        <span className="badge bg-danger rounded-pill">{totalUnidades}</span>
                     </button>
                 </div>
                 

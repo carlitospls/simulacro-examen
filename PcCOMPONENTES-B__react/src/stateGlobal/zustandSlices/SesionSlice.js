@@ -1,16 +1,13 @@
 //exporto muncion q cuando se ejecuta devuelve el objeto a incrustar en el state global de zustand, 
+// Eliminamos setters vacíos del initialState para que el reset no anule las funciones del store
 const initialSessionState={
     accessToken:'',
-    resfreshToken:'',
-    sesionIniciada:false,
-    setAccessToken: ()=>{},
-    setRefreshToken: ()=>{},
-    setSesionIniciada: ()=>{},
-    resetSesion: ()=>{}
+    refreshToken:'',
+    sesionIniciada:false
 }
 
 
-export const SesionSlice=(get, set, store)=>{
+export const SesionSlice=(set, get, store)=>{
     return {
         ...initialSessionState,
         setAccessToken: (nuevoAccessToken) => set( stateAnterior => ({...stateAnterior, accessToken: nuevoAccessToken })),

@@ -1,10 +1,10 @@
+// Eliminamos password del estado inicial por seguridad y setters vacíos para no anularlos al resetear
 const initialStateCliente = {
     datosCliente:{
         nombre:'',
         apellidos:'',
         cuenta:{
             email:'',
-            password:'',
             activada: false,
             fechaCreacion: 0,
             imagenAvatar:''
@@ -13,13 +13,10 @@ const initialStateCliente = {
         pedidos:[],
         opiniones:[],
         favoritos:[]
-    },
-    setDatosCliente: ()=>{},
-    resetDatosCliente: ()=>{}
-
+    }
 }
 
-export const ClienteSlice=(get, set, store)=>{
+export const ClienteSlice=(set, get, store)=>{
 
     return {
         ...initialStateCliente,
