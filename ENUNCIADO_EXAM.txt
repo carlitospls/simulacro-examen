@@ -1,0 +1,149 @@
+-------------------------------------------------------------------------------------------------------------------------
+  SIMULACRO ex.Programacion web Cliente: react + nodejs + express + mongodb      (PcComponentes-B)
+
+	duracion: 3h 30min
+
+	=============================================================================================================
+	== OJO!!! debe compilar sin errores para corregirse. Se podra pedir la explicacion detallada de forma      ==
+	== individual del codigo que se ha presentado                                                               ==
+	=============================================================================================================
+
+
+	----------------------------------------------
+	BASE DE DATOS: la de clase (PcComponentes), colecciones: categorias, productos, clientes
+	USUARIO DE PRUEBAS para el LOGIN: usa el cliente que registraste. Antes de empezar, en Compass,
+	pon su propiedad  cuenta.activada  a  true.
+	Si no recuerdas la password, genera un hash nuevo y pegalo en cuenta.password:
+		node -e "console.log(require('bcrypt').hashSync('Hola1234!',10))"     (desde la carpeta de nodejs)
+	Crea tambien un SEGUNDO cliente con  cuenta.activada: false  para probar el apartado 1.
+	----------------------------------------------
+
+---------------------------------------------------------------------------------------------------------------------------
+
+
+=========================================================================
+1º ( 2 ptos) - LOGIN DEL CLIENTE
+=========================================================================
+
+	- LADO NODEJS: endpoint POST /api/Cliente/Login ........................................ 0,75 ptos
+	----------------------------------------------------------------------------------------------------
+	el endpoint debe responder SIEMPRE con el formato:  { codigo, mensaje, datos }
+		- codigo 0  => login correcto. En "datos" ira un objeto { cliente, token }
+		              ===> !!! el objeto cliente NUNCA debe llevar la password (ni su hash) !!! <===
+		- codigo 1  => email no existe o password incorrecta (mismo mensaje para los dos casos)
+		- codigo 2  => la cuenta existe pero NO ESTA ACTIVADA (cuenta.activada: false)
+	el token JWT llevara en su payload el email y el _id del cliente (como ahora)
+
+
+	- LADO REACT: componente LoginRegistro.jsx ............................................ 1,25 ptos
+	----------------------------------------------------------------------------------------------------
+	al hacer login correcto se almacenara en el state global de zustand:
+		datosCliente, accessToken  y  sesionIniciada a true
+	y se redirigira a la Home.
+	Si el servidor responde con error, el mensaje se mostrara al usuario dentro del div de errores que ya existe en
+	el formulario (alert de bootstrap) ===> NO VALE SOLO console.log <===
+	Comprobar que el store global de zustand funciona correctamente: las funciones set... deben modificar el state.
+
+
+=========================================================================
+2º ( 1 pto) - HEADER: ESTADO DE SESION
+=========================================================================
+
+	componente SesionButton.jsx:
+		- si NO hay sesion iniciada: boton "Mi Cuenta" que lleva a /Cliente/LoginRegistro (como ahora)
+		- si HAY sesion iniciada: muestra el email del cliente y un desplegable (dropdown bootstrap) con dos opciones:
+			"Mis direcciones"  ===> navega a /Cliente/Direcciones
+			"Cerrar sesion"    ===> resetea sesion, datos del cliente y carrito del state global y navega a la Home
+
+	boton "Mi Cesta" del Header.jsx:
+		- mostrara un badge con el NUMERO TOTAL DE UNIDADES del carrito (suma de cantidades, no numero de items)
+		- al pulsarlo navega a /Cliente/Carrito
+
+
+=========================================================================
+3º ( 3 ptos) - CARRITO DE LA COMPRA
+=========================================================================
+
+	- AÑADIR AL CARRITO desde DetallesProducto.jsx ......................................... 0,75 ptos
+	----------------------------------------------------------------------------------------------------
+	junto al boton "Añadir al carrito" habra un selector de cantidad (de 1 a 10). Al pulsar el boton se añade
+	el producto al carrito con esa cantidad usando la funcion setCarrito del state global.
+	El item guardado en el carrito tendra la forma:
+		{ producto: { _id, nombre, precio, imagen, descuento }, cantidad }
+	(imagen = la primera imagen del producto). Si el producto ya estaba, se SUMA la cantidad.
+
+
+	- CALCULOS DEL CARRITO en CarritoSlice.js ............................................. 0,75 ptos
+	----------------------------------------------------------------------------------------------------
+	corregir la funcion setCarrito para que:
+		- el precio unitario tenga en cuenta el descuento:
+			si descuento.tieneDescuento ===> precio - (precio * descuento.porcentaje / 100)
+		- IVA del 21%
+		- gastos de envio: 4,99 € si el subtotal es menor de 50 €; si no, 0 €
+		- total = subtotal + gastosEnvio + iva del subtotal
+		- todos los importes redondeados a 2 decimales
+		- ===> !!! NO SE PUEDE MUTAR el state anterior (ni los items) !!! <===
+		- añadir/modificar varias veces seguidas debe seguir calculando bien (sin NaN)
+
+
+	- COMPONENTE MostrarCarrito.jsx en la ruta /Cliente/Carrito .......................... 1,5 ptos
+	----------------------------------------------------------------------------------------------------
+	el componente se mostrara DENTRO del Layout (con Header y Footer). Mostrara:
+		- una fila por item: imagen, nombre, precio unitario, input numerico de cantidad (1 a 10) que modifica
+		  la cantidad en el state global, y boton para eliminar el item
+		- un resumen con subtotal, gastos de envio, IVA y total
+		- si el carrito esta vacio, un alert warning de bootstrap: "Tu cesta esta vacia" y un boton para volver a la tienda
+
+
+=========================================================================
+4º ( 2,5 ptos) - FINALIZAR PEDIDO
+=========================================================================
+
+	- LADO NODEJS: endpoint POST /api/Cliente/FinalizarPedido ............................. 1,5 ptos
+	----------------------------------------------------------------------------------------------------
+	- el cliente React mandara el JWT en la cabecera:   Authorization: Bearer <token>
+	  si no viene o no es valido  ===> responder  { codigo: 3, mensaje: 'sesion no valida...' }
+	- en el body llegara:  { items: [ { idProducto, cantidad }, ... ] }
+	- ===> !!! LOS PRECIOS NO SE COGEN DEL CLIENTE !!! <=== se recuperan de la coleccion productos y se recalculan
+	  subtotal, gastosEnvio, iva y total con las mismas reglas del apartado 3
+	- se inserta en una NUEVA coleccion  pedidos  un documento:
+		{ idCliente, fecha, items: [ { idProducto, nombre, precioUnitario, cantidad } ],
+		  subtotal, gastosEnvio, iva, total, estado: 'pendiente' }
+	- se añade el _id del pedido creado al array  pedidos  del documento del cliente (crearlo si no existe)
+	- respuesta:  { codigo: 0, mensaje: 'pedido creado', datos: { pedido } }
+
+
+	- LADO REACT: boton "Finalizar pedido" en MostrarCarrito.jsx ........................... 1 pto
+	----------------------------------------------------------------------------------------------------
+		- si NO hay sesion iniciada  ===> navega a /Cliente/LoginRegistro
+		- si la respuesta es correcta ===> vacia el carrito y muestra un alert success con el _id del pedido
+		- si la respuesta es un error ===> muestra el mensaje del servidor en un alert danger
+		- mientras se espera la respuesta el boton estara deshabilitado
+
+
+=========================================================================
+5º ( 1,5 ptos) - MIS DIRECCIONES (guardado al salir del componente)
+=========================================================================
+
+	- COMPONENTE MisDirecciones.jsx en la ruta /Cliente/Direcciones (dentro del Layout) .... 0,5 ptos
+	----------------------------------------------------------------------------------------------------
+	muestra las direcciones de datosCliente.direcciones (si no hay ninguna, alert warning).
+	Formulario para añadir: calle, cp, municipio, provincia y check "es principal".
+	Cada direccion tendra un id unico. Boton eliminar en cada direccion.
+	SOLO PUEDE HABER UNA DIRECCION PRINCIPAL y se resaltara sobre las demas (a libre eleccion).
+
+
+	- funcion en ClienteSlice.js para añadir/modificar/eliminar UNA direccion .............. 0,5 ptos
+	----------------------------------------------------------------------------------------------------
+	setDirecciones(accion, direccion)   con accion: 'agregar' | 'modificar' | 'eliminar'
+
+
+	- guardado en mongodb AL DESMONTAR el componente ........................................ 0,5 ptos
+	----------------------------------------------------------------------------------------------------
+	las direcciones se mandaran al servicio nodejs SOLO cuando el componente MisDirecciones.jsx se elimine del DOM
+	(cambio de ruta, click en el logo, etc.)
+	 ===> !!! NO CADA VEZ QUE SE HAGA UNA OPERACION !!! <===
+	endpoint POST /api/Cliente/ActualizarDirecciones: verifica el JWT igual que en el apartado 4 y hace
+	$set de direcciones en el documento del cliente. Responde { codigo, mensaje, datos: { direcciones } }
+
+---------------------------------------------------------------------------------------------------------------------------
